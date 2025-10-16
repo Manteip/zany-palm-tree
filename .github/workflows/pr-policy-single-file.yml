@@ -1,0 +1,70 @@
+name: PR Policy — Single C# File Only
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+    steps:
+      - name: Validate PR changed files
+        id: check
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const num = pr.number;
+
+            // Fetch changed files (paginate)
+            const files = await github.paginate(
+              github.rest.pulls.listFiles,
+              { owner: context.repo.owner, repo: context.repo.repo, pull_number: num, per_page: 100 }
+            );
+
+            // Ignore infra/bot files
+            const IGNORE_PREFIX = [".github/", "prompts/"];
+            const IGNORE_EXACT  = ["requirements.txt"];
+
+            const considered = files
+              .map(f => f.filename)
+              .filter(p => !IGNORE_PREFIX.some(pref => p.startsWith(pref)))
+              .filter(p => !IGNORE_EXACT.includes(p));
+
+            const cs = considered.filter(p => p.toLowerCase().endsWith(".cs"));
+            const nonCs = considered.filter(p => !p.toLowerCase().endsWith(".cs"));
+
+            let ok = (cs.length === 1) && (nonCs.length === 0);
+
+            if (!ok) {
+              const lines = [
+                "<!-- pr-policy:single-cs -->",
+                " **PR policy violation**",
+                "",
+                "This repository enforces **one `.cs` file per PR** (no bulk reviews).",
+                "",
+                `- Changed .cs files (${cs.length}): ${cs.length ? cs.join(", ") : "_none_"}`,
+                `${nonCs.length ? `- Non-.cs changes: ${nonCs.join(", ")}` : ""}`,
+                "",
+                "Please split your changes so that each PR contains exactly one `.cs` file. Infra paths like `.github/` and `prompts/` are allowed."
+              ].join("\n");
+
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: num,
+                body: lines
+              });
+
+              core.setOutput("ok", "false");
+              core.setFailed("Single-file PR policy not satisfied.");
+              return;
+            }
+
+            core.setOutput("ok", "true");
