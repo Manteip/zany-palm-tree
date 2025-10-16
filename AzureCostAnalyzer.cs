@@ -33,3 +33,4 @@ public static class AzureCostAnalyzer
         }
     }
 }
+// PR update test: Thu Oct 16 15:17:17 UTC 2025 — tweak log text
