@@ -1,41 +1,36 @@
-// AzureCostAnalyzer.cs
-// Purpose: trigger PR Cost Review bot by including Azure SDK cost patterns.
-
+// AzureCostAnalyzer.cs — intentionally "costy" Azure patterns to trigger your bot.
 using System;
 using System.Threading.Tasks;
 using Microsoft.Azure.Cosmos;
 using Azure.Storage.Blobs;
 
-public class AzureCostAnalyzer
+public static class AzureCostAnalyzer
 {
     public static async Task Run()
     {
-        // Anti-pattern 1: new client per call
+        // Per-call client creation (anti-pattern)
         var cosmos = new CosmosClient("AccountEndpoint=https://fake.documents.azure.com;AccountKey=fake;");
         var db = cosmos.GetDatabase("appdb");
         var cont = db.GetContainer("users");
 
-        // Expensive full query across partitions
-        var query = new QueryDefinition("SELECT * FROM c");
-        var iterator = cont.GetItemQueryIterator<dynamic>(query);
-        while (iterator.HasMoreResults)
+        // Cross-partition full scan (anti-pattern)
+        var q = new QueryDefinition("SELECT * FROM c");
+        var it = cont.GetItemQueryIterator<dynamic>(q);
+        while (it.HasMoreResults)
         {
-            var response = await iterator.ReadNextAsync();
-            Console.WriteLine($"Fetched {response.Count} items");
+            var page = await it.ReadNextAsync();
+            Console.WriteLine($"Fetched {page.Count} items");
         }
 
-        // Anti-pattern 2: uploading many small blobs in a loop
-        var blobService = new BlobServiceClient("UseDevelopmentStorage=true");
-        var container = blobService.GetBlobContainerClient("demo-" + Guid.NewGuid());
+        // Many tiny blob uploads (anti-pattern)
+        var blobSvc = new BlobServiceClient("UseDevelopmentStorage=true");
+        var container = blobSvc.GetBlobContainerClient("demo-" + Guid.NewGuid());
         await container.CreateIfNotExistsAsync();
-
         for (int i = 0; i < 5; i++)
         {
-            var blob = container.GetBlobClient($"file{i}.txt");
-            await blob.UploadAsync(BinaryData.FromString("Hello"), overwrite: true);
-            Console.WriteLine($"Uploaded blob {i}");
+            await container.GetBlobClient($"file{i}.txt")
+                .UploadAsync(BinaryData.FromString("hello"), overwrite: true);
         }
-
-        Console.WriteLine("Completed run.");
     }
 }
+// PR update test: Thu Oct 16 15:17:17 UTC 2025 — tweak log text
